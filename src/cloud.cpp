@@ -195,7 +195,10 @@ void cloudBegin() {
   }
   tls.useBuiltinCACertBundle();
   WiFi.mode(WIFI_STA);
+  // Full TX power browned out the board on USB power with the MQ-3 heater and servo attached.
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 
   // Boot marker: also clears the mock bridge's sample AI accuracy, since no AI runs here.

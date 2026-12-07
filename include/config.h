@@ -11,8 +11,8 @@
 #define PIN_RFID_MOSI 23
 #define PIN_RFID_MISO 19
 #define PIN_SERVO     26
-#define PIN_KY032     15  // obstacle at breath port, pulses LOW
-#define PIN_KY037     5   // sound / blow, either polarity
+#define PIN_KY032     33  // obstacle at breath port, pulses LOW (not a strapping pin)
+#define PIN_KY037     32  // sound / blow, either polarity (not a strapping pin)
 #define PIN_MQ3_AO    34  // ADC1 (works with WiFi). AO -> 10k -> GPIO34 -> 20k -> GND
 
 #define OLED_ADDR  0x3C
