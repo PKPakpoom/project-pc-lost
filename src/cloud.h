@@ -16,6 +16,8 @@ typedef struct {
   bool measured;                 // false = no breath detected (decision "retry")
   float bac;
   const char* decision;          // "release" | "hold" | "retry"
+  const char* label;             // training label in data-collection mode, else nullptr
+  float pValid;                  // AI: probability the blow was a real breath
 } BlowRecord;
 
 void cloudBegin();
@@ -28,4 +30,6 @@ int cloudPending();
 void cloudCheckIn(const String& tag, int slot, uint32_t atMs);
 void cloudBlow(const BlowRecord& b);
 void cloudCollect(const String& tag, int slot, uint32_t atMs);
+// KY-032 at the key slot, checked when the latch closes.
+void cloudKeyPresent(int slot, bool present, uint32_t atMs);
 void cloudDiscord(const String& text);

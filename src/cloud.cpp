@@ -7,6 +7,10 @@
 #include <sys/time.h>
 #include "config.h"
 #include "secrets.h"
+#include "breath_model.h"
+#ifdef USE_REMOTE_NODE
+#include "link.h"
+#endif
 
 // Timestamps are stored as "@@M<millis>@@" and turned into epoch ms at send time,
 // so events that happen before NTP sync (or while offline) still get correct times.
@@ -173,6 +177,25 @@ static bool sendItem(Item& it) {
 
 static void heartbeat() {
   JsonDocument doc;
+  // MQ-135 sits on the gateway, so its room-air reading goes with the gateway's metrics.
+  JsonObject gw = addWrite(doc, "metrics/gateway", {"mq135_ao_v", "mq135_at"});
+  fDbl(gw, "mq135_ao_v", sensorsRoomAirV());
+  fTs(gw, "mq135_at", millis());
+#ifdef USE_REMOTE_NODE
+  // Node -> gateway over ESP-NOW: packets the node sent vs. packets that arrived here.
+  // Not written until the node has been heard, so the dashboard shows it offline.
+  LinkStats ls = linkStats();
+  if (ls.lastSeenMs) {
+    JsonObject f;
+    addSetWrite(doc, "nodes/" NODE_ID, &f);
+    fStr(f, "label", NODE_LABEL);
+    fBool(f, "sim", false);
+    fTs(f, "last_seen", ls.lastSeenMs);
+    fInt(f, "latency_ms", ls.latencyMs);
+    fInt(f, "sent", ls.sent);
+    fInt(f, "received", ls.received);
+  }
+#else
   JsonObject f;
   addSetWrite(doc, "nodes/" NODE_ID, &f);
   fStr(f, "label", NODE_LABEL);
@@ -182,6 +205,7 @@ static void heartbeat() {
   // One board, no separate node: "sent/received" count our own Firestore commits.
   fInt(f, "sent", sentCount);
   fInt(f, "received", okCount);
+#endif
   String body;
   serializeJson(doc, body);
   Item it = {ITEM_FIRESTORE, body, 0};
@@ -201,20 +225,32 @@ void cloudBegin() {
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 
-  // Boot marker: also clears the mock bridge's sample AI accuracy, since no AI runs here.
+  // Boot marker, plus the AI model's held-out accuracy for the dashboard.
   JsonDocument doc;
   JsonObject f = addWrite(doc, "metrics/gateway", {"boot_at", "simulated", "ai_accuracy", "ai_accuracy_sample"});
   fTs(f, "boot_at", millis());
   fBool(f, "simulated", false);
-  fNull(f, "ai_accuracy");
+  fDbl(f, "ai_accuracy", BREATH_MODEL_TEST_ACCURACY);
   fBool(f, "ai_accuracy_sample", false);
   enqueueCommit(doc);
   bootQueued = true;
 }
 
 void cloudLoop(bool mayBlock) {
-  if (!cloudEnabled() || !mayBlock) return;
-  if (WiFi.status() != WL_CONNECTED || !timeSynced()) return;
+  if (!cloudEnabled()) return;
+  // Report connection progress whenever it changes, so a silent stall shows where it stops.
+  static int lastWifi = -1;
+  static bool lastSynced = false;
+  int wifi = WiFi.status();
+  bool synced = wifi == WL_CONNECTED && timeSynced();
+  if (wifi != lastWifi || synced != lastSynced) {
+    Serial.printf("[cloud] WiFi status %d (3=connected, 1=hotspot not found, 4/6=wrong password or lost)%s\n", wifi,
+                  synced ? ", clock synced" : "");
+    lastWifi = wifi;
+    lastSynced = synced;
+  }
+  if (!mayBlock) return;
+  if (wifi != WL_CONNECTED || !synced) return;
   if (millis() < nextTryMs) return;
 
   if (idToken.length() == 0 || (int32_t)(millis() - tokenExpiresMs) > 0) {
@@ -283,13 +319,23 @@ void cloudBlow(const BlowRecord& b) {
     fDbl(sf, "rh_pct", b.samples[i].rh_pct);
     fDbl(sf, "temp_c", b.samples[i].temp_c);
     fDbl(sf, "mic_rms", b.samples[i].mic_rms);
+    fInt(sf, "mq135_raw", b.samples[i].mq135_raw);
+    fDbl(sf, "mq135_ao_v", b.samples[i].mq135_ao_v);
     fBool(sf, "blowing", b.blowing[i]);
   }
-  // No AI classifier on the board yet: empty probabilities and an honest verdict.
-  f["class_probs"]["mapValue"].to<JsonObject>();
-  fStr(f, "verdict", "unclassified");
+  // On-device AI: breath validity (valid_breath / invalid).
+  JsonObject probs = f["class_probs"]["mapValue"]["fields"].to<JsonObject>();
+  fDbl(probs, "valid_breath", b.pValid);
+  fDbl(probs, "invalid", 1 - b.pValid);
+  fStr(f, "verdict", b.pValid > 0.5f ? "valid_breath" : "invalid");
   if (b.measured) fDbl(f, "bac", b.bac); else fNull(f, "bac");
   fStr(f, "decision", b.decision);
+  // Data-collection blow: only the labelled sample is written, no guest or slot changes.
+  if (b.label) {
+    fStr(f, "label", b.label);
+    enqueueCommit(doc);
+    return;
+  }
 
   if (b.measured) {
     JsonObject g = addWrite(doc, "guests/" + b.tag, {"bac", "measured_at"});
@@ -302,6 +348,14 @@ void cloudBlow(const BlowRecord& b) {
     fBool(s, "latch_open", true);
     fTs(s, "opened_at", b.endedMs);
   }
+  enqueueCommit(doc);
+}
+
+void cloudKeyPresent(int slot, bool present, uint32_t atMs) {
+  JsonDocument doc;
+  JsonObject s = addWrite(doc, "slots/" + String(slot), {"key_present", "key_checked_at"});
+  fBool(s, "key_present", present);
+  fTs(s, "key_checked_at", atMs);
   enqueueCommit(doc);
 }
 
