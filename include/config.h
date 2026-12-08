@@ -21,6 +21,9 @@
 
 // ---------- Product rules (same values as dashboard/src/data/model.js) ----------
 #define NODE_ID            "node-01"
+// Scalability demo: the gateway also reports this many simulated nodes (node-02, node-03...),
+// marked sim:true so the dashboard tags them SIM and leaves them out of the real metrics.
+#define SIM_NODES          2
 #define NODE_LABEL         "Breath port"
 #define SLOT_COUNT         1      // the box has one key slot
 #define LIMIT_BAC          0.2f   // per mille; at or below this the key may be released
@@ -29,6 +32,7 @@
 // 0 = no servo fitted (demo): the latch is still timed (10 s open) and reported to Firestore
 // and Discord, but nothing moves. 1 = drive the MG90S on PIN_SERVO.
 #define USE_SERVO          1
+#define CARD_COOLDOWN_MS   5000   // after a collect, the same card is ignored this long (no instant re-deposit)
 #define SERVO_LOCK_DEG     0
 #define SERVO_OPEN_DEG     90
 

@@ -206,6 +206,23 @@ static void heartbeat() {
   fInt(f, "sent", sentCount);
   fInt(f, "received", okCount);
 #endif
+#if SIM_NODES > 0
+  // Simulated nodes: each "sends" 10 packets/s like node-01 and loses about 1 in 200.
+  static uint32_t simSent[SIM_NODES] = {}, simReceived[SIM_NODES] = {};
+  for (int i = 0; i < SIM_NODES; i++) {
+    uint32_t n = HEARTBEAT_MS / SAMPLE_PERIOD_MS;
+    simSent[i] += n;
+    simReceived[i] += n - (esp_random() % 200 < n ? 1 : 0);
+    JsonObject s;
+    addSetWrite(doc, "nodes/node-" + String(i + 2 < 10 ? "0" : "") + String(i + 2), &s);
+    fStr(s, "label", "Simulated node " + String(i + 2));
+    fBool(s, "sim", true);
+    fTs(s, "last_seen", millis());
+    fInt(s, "latency_ms", 3 + esp_random() % 6);
+    fInt(s, "sent", simSent[i]);
+    fInt(s, "received", simReceived[i]);
+  }
+#endif
   String body;
   serializeJson(doc, body);
   Item it = {ITEM_FIRESTORE, body, 0};

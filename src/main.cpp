@@ -179,6 +179,11 @@ String readCard() {
 }
 
 // ---------- Flows ----------
+// A card still on the reader when the latch closes after a collect would otherwise be read as
+// a new deposit straight away.
+static String lastCollectedTag;
+static uint32_t lastCollectedMs = 0;
+
 void openLatch(int slot, State st) {
 #if USE_SERVO
   latch.write(SERVO_OPEN_DEG);
@@ -356,6 +361,8 @@ void closeLatch() {
     String tag = slotTag[activeSlot];
     Serial.printf("collected %s from slot %d\n", tag.c_str(), activeSlot);
     cloudCollect(tag, activeSlot, millis());
+    lastCollectedTag = tag;
+    lastCollectedMs = millis();
     cloudDiscord("Key collected: tag `" + tag + "` from slot " + activeSlot);
     saveSlot(activeSlot, "");
   }
@@ -451,6 +458,10 @@ void loop() {
 
   String tag = readCard();
   if (tag.isEmpty()) return;
+  if (tag == lastCollectedTag && millis() - lastCollectedMs < CARD_COOLDOWN_MS) {
+    Serial.printf("card %s ignored: just collected\n", tag.c_str());
+    return;
+  }
   // Only work when every checkable sensor answers and the MQ-3 is warm.
   String faults = sensorFaults(sensorsRead());
   if (faults.length()) {
