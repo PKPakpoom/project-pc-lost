@@ -179,13 +179,16 @@ In label mode:
 - The board signs in with a device account (Email/Password auth) and writes through the
   Firestore REST API (`documents:commit`, merge writes with update masks).
 - Credentials live in `include/secrets.h` only. **Never commit that file.**
+- Firestore rules (`kheemao-box/firestore.rules`): anyone may **read** the five collections
+  (the dashboard has no login); only the device account `gateway@kheemao.local` may **write**.
 
 | Document | Written when | Main fields |
 |---|---|---|
 | `guests/<tag>` | deposit, blow, collect | `slot`, `checked_in_at`, `bac`, `measured_at`, `collected_at` |
 | `slots/<n>` | deposit, release, collect, latch close | `tag_uid`, `latch_open`, `opened_at`, `key_present`, `key_checked_at` (KY-032) |
 | `blows/<id>` | every blow | `node_id`, `tag_uid`, `slot`, `started_at`, `ended_at`, `samples[]`, `verdict`, `class_probs`, `bac`, `decision`, `label` (label mode only), `written_at` |
-| `nodes/node-01` | every 5 s | `label`, `last_seen`, `latency_ms`, `sent`, `received` (ESP-NOW packets) |
+| `nodes/node-01` | every 5 s | `label`, `sim: false`, `last_seen`, `latency_ms`, `sent`, `received` (ESP-NOW packets; on one board: Firestore commits) |
+| `nodes/node-02`, `node-03` | every 5 s | same fields with `sim: true`: simulated nodes for the scalability demo (`SIM_NODES` in `config.h`, 0 turns them off). The dashboard tags them SIM and leaves them out of the latency and delivery metrics |
 | `metrics/gateway` | boot; MQ-135 every 5 s | `boot_at`, `simulated: false`, `ai_accuracy` (0.96, held-out), `mq135_ao_v`, `mq135_at` |
 
 Each entry in `samples[]` (10 per second) holds `mq3_raw`, `mq3_bac`, `rh_pct`, `temp_c`,
@@ -354,6 +357,8 @@ webhook.
 - **MQ-3:** 2 min warm-up after the node powers up; 30–60 s to recover after alcohol;
   a new sensor drifts until burned in for 24–48 h.
 - **KY-032:** only pulses (no steady LOW) and can false-trigger from IR reflections.
+- **Card left on the reader after a collect:** ignored for `CARD_COOLDOWN_MS` (5 s), so it is
+  not deposited again by accident. Lift it off after tapping.
 - **Serial:** only one program may hold a port; use `dsrdtr=False, rtscts=False` in scripts.
 - Strapping pins D0, D2, D5, D12, D15 stay free; ADC2 pins cannot read analog with WiFi on.
 
@@ -362,7 +367,9 @@ webhook.
 ## Dashboard notes (team repo `kheemao-box`)
 
 - `model.js` has `MODEL_CLASSES` (`valid_breath`, `invalid`) in `classById`, so the new verdicts show.
+  An unknown verdict (e.g. the old `unclassified`) is also handled.
 - System metrics show **Room air, MQ-135** from `metrics/gateway.mq135_ao_v`; the blow
   chart has an MQ-135 trace when the samples have it.
 - Deployed 2026-12-08 to https://embeded-lost-pc.web.app (`npx firebase-tools deploy --only hosting` in `kheemao-box`).
-- The dashboard assumes 4 slots; the box has 1.
+- `SLOT_COUNT` is 1 in `model.js`, matching the box.
+- Simulated nodes (`sim: true`) show with a SIM tag and are left out of the real metrics.
