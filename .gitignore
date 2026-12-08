@@ -1,2 +1,5 @@
 .pio/
 include/secrets.h
+.env
+__pycache__/
+.playwright-mcp/
